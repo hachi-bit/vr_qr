@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>コードARシューティング</title>
+<script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+<script src="https://raw.githack.com/AR-js-org/AR.js/3.4.7/aframe/build/aframe-ar.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:#0a0014; font-family:"Hiragino Sans","Yu Gothic",sans-serif; }
+  a-scene { position:fixed; top:0; left:0; width:100%; height:100%; }
+
+  #ui { position:fixed; inset:0; z-index:20; pointer-events:none; }
+  #ui > * { pointer-events:auto; }
+
+  /* ---- スタート画面 ---- */
+  #startScreen {
+    position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background: radial-gradient(ellipse at 50% 20%, #3a0a5c 0%, #16002a 60%, #08000f 100%);
+    color:#fff; text-align:center; padding:24px; z-index:30;
+  }
+  #startScreen h1 {
+    font-size:7vw; max-font-size:34px; margin:0 0 6px; letter-spacing:2px;
+    background:linear-gradient(90deg,#ff5fd8,#7b5cff,#5cf0ff);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+    font-size:clamp(26px, 7vw, 40px);
+    text-shadow:0 0 30px rgba(255,95,216,.3);
+  }
+  #startScreen p.sub { color:#c9b6ff; margin:0 0 22px; font-size:14px; }
+  .card {
+    background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.15);
+    border-radius:16px; padding:18px 20px; margin:10px 0; max-width:420px; width:88%;
+    backdrop-filter: blur(6px);
+  }
+  .card h3 { margin:0 0 8px; font-size:15px; color:#ffd1f5; }
+  .card p { margin:0; font-size:13px; line-height:1.7; color:#e6dcff; }
+  .btn {
+    appearance:none; border:none; cursor:pointer; font-weight:700; font-size:15px;
+    padding:14px 26px; border-radius:999px; color:#1a0030; margin:8px 6px;
+    background:linear-gradient(90deg,#ff8ae8,#a98bff);
+    box-shadow:0 6px 20px rgba(170,90,255,.45);
+    transition:transform .15s ease;
+  }
+  .btn:active { transform:scale(.95); }
+  .btn.secondary {
+    background:transparent; color:#fff; border:2px solid rgba(255,255,255,.5);
+    box-shadow:none;
+  }
+
+  /* ---- マーカー表示モーダル ---- */
+  #markerModal {
+    position:fixed; inset:0; z-index:40; display:none;
+    background:rgba(5,0,15,.92); color:#fff; text-align:center;
+    flex-direction:column; align-items:center; justify-content:center; padding:20px;
+  }
+  #markerModal img {
+    width:min(70vw, 320px); background:#fff; padding:14px; border-radius:12px;
+    box-shadow:0 0 40px rgba(255,255,255,.25);
+  }
+  #markerModal p { max-width:380px; font-size:13px; color:#dcd0ff; line-height:1.7; }
+
+  /* ---- HUD ---- */
+  #hud {
+    position:fixed; top:0; left:0; right:0; display:none; justify-content:space-between;
+    padding:14px 16px; z-index:15; color:#fff; font-weight:700;
+    text-shadow:0 1px 6px rgba(0,0,0,.8);
+  }
+  #hud .pill {
+    background:rgba(10,0,20,.55); border:1px solid rgba(255,255,255,.25);
+    padding:8px 14px; border-radius:999px; font-size:14px; backdrop-filter: blur(4px);
+  }
+  #status {
+    position:fixed; bottom:18px; left:50%; transform:translateX(-50%);
+    background:rgba(10,0,20,.6); color:#ffe1fa; padding:8px 16px; border-radius:999px;
+    font-size:13px; z-index:15; display:none; border:1px solid rgba(255,255,255,.2);
+  }
+  #crosshair {
+    position:fixed; top:50%; left:50%; width:34px; height:34px; margin:-17px;
+    z-index:15; display:none; pointer-events:none;
+  }
+  #crosshair::before, #crosshair::after {
+    content:""; position:absolute; background:#ff5fd8; box-shadow:0 0 8px #ff5fd8;
+  }
+  #crosshair::before { left:50%; top:0; width:2px; height:100%; margin-left:-1px; }
+  #crosshair::after { top:50%; left:0; height:2px; width:100%; margin-top:-1px; }
+  #crosshair .dot {
+    position:absolute; left:50%; top:50%; width:6px; height:6px; margin:-3px;
+    background:#fff; border-radius:50%;
+  }
+
+  /* ---- ゲームオーバー ---- */
+  #overScreen {
+    position:fixed; inset:0; z-index:35; display:none; flex-direction:column;
+    align-items:center; justify-content:center; text-align:center; color:#fff;
+    background:rgba(6,0,16,.88); backdrop-filter: blur(4px); padding:20px;
+  }
+  #overScreen h2 { font-size:28px; margin:0 0 6px; color:#ffd1f5; }
+  #overScreen .score { font-size:44px; font-weight:800; margin:10px 0; color:#7be9ff; }
+</style>
+</head>
+<body>
+
+<div id="ui">
+
+  <!-- スタート画面 -->
+  <div id="startScreen">
+    <h1>コードARシューティング</h1>
+    <p class="sub">印刷したコードマーカーめがけてスマホをかざすのら</p>
+
+    <div class="card">
+      <h3>① 遊び方</h3>
+      <p>下のボタンで「コードマーカー」を表示 → 印刷 or 別画面に表示。<br>
+      カメラをそのマーカーに向けると、周りに的が浮かぶで。<br>
+      画面中央のクロスヘアを的に合わせてタップで発射！60秒でハイスコア狙うのら。</p>
+    </div>
+
+    <button class="btn secondary" id="showMarkerBtn">コードマーカーを表示する</button><br>
+    <button class="btn" id="startBtn">AR開始（カメラ許可）</button>
+  </div>
+
+  <!-- マーカー表示モーダル -->
+  <div id="markerModal">
+    <p>これが今回使う「コードマーカー」やで。印刷するか、別の画面（PCやタブレット）にこのまま表示して、それをスマホのカメラで映すのら。</p>
+    <img src="https://raw.githubusercontent.com/nicolocarpignoli/artoolkit-barcode-markers-collection/master/3x3/4.png" alt="AR barcode marker value 4">
+    <p style="margin-top:10px;">※AR.jsの「バーコードマーカー（3x3）」って呼ばれる、QRコードの仲間の四角いコードなのら。白い余白をちゃんと残して映すと認識されやすいで。</p>
+    <button class="btn" id="closeMarkerBtn">閉じる</button>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div class="pill">SCORE <span id="scoreVal">0</span></div>
+    <div class="pill">TIME <span id="timeVal">60</span></div>
+  </div>
+
+  <div id="status">コードマーカーを画面に映してや〜</div>
+
+  <div id="crosshair"><div class="dot"></div></div>
+
+  <!-- ゲームオーバー -->
+  <div id="overScreen">
+    <h2>ゲーム終了！</h2>
+    <div class="score" id="finalScore">0</div>
+    <p style="color:#cbb8ff;">お疲れさんやで</p>
+    <button class="btn" id="retryBtn">もう一回遊ぶ</button>
+  </div>
+
+</div>
+
+<a-scene
+  id="arScene"
+  vr-mode-ui="enabled: false"
+  renderer="logarithmicDepthBuffer: true; precision: mediump;"
+  embedded
+  arjs="sourceType: webcam; detectionMode: mono_and_matrix; matrixCodeType: 3x3; debugUIEnabled: false; trackingMethod: best;"
+  style="display:none;"
+>
+  <a-assets></a-assets>
+
+  <a-marker type="barcode" value="4" id="marker" smooth="true" smoothCount="6" smoothTolerance="0.01" smoothThreshold="3">
+    <a-entity id="targetsRoot"></a-entity>
+  </a-marker>
+
+  <a-entity id="cam" camera></a-entity>
+</a-scene>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------- 要素参照 ----------
+  const startScreen   = document.getElementById('startScreen');
+  const markerModal   = document.getElementById('markerModal');
+  const showMarkerBtn = document.getElementById('showMarkerBtn');
+  const closeMarkerBtn= document.getElementById('closeMarkerBtn');
+  const startBtn      = document.getElementById('startBtn');
+  const retryBtn      = document.getElementById('retryBtn');
+  const arScene       = document.getElementById('arScene');
+  const hud           = document.getElementById('hud');
+  const statusEl      = document.getElementById('status');
+  const crosshair     = document.getElementById('crosshair');
+  const overScreen    = document.getElementById('overScreen');
+  const scoreValEl    = document.getElementById('scoreVal');
+  const timeValEl     = document.getElementById('timeVal');
+  const finalScoreEl  = document.getElementById('finalScore');
+  const markerEl      = document.getElementById('marker');
+  const targetsRoot   = document.getElementById('targetsRoot');
+
+  let score = 0;
+  let timeLeft = 60;
+  let timerId = null;
+  let markerVisible = false;
+  let gameRunning = false;
+
+  // ---------- モーダル ----------
+  showMarkerBtn.addEventListener('click', () => { markerModal.style.display = 'flex'; });
+  closeMarkerBtn.addEventListener('click', () => { markerModal.style.display = 'none'; });
+
+  // ---------- ゲーム開始 ----------
+  startBtn.addEventListener('click', async () => {
+    try {
+      // カメラ権限を先に取っておく（AR.js側の初期化前に一度促す）
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      s.getTracks().forEach(t => t.stop());
+    } catch (e) {
+      alert('カメラの許可が必要やで。設定を確認してや。');
+      return;
+    }
+    startScreen.style.display = 'none';
+    arScene.style.display = 'block';
+    hud.style.display = 'flex';
+    statusEl.style.display = 'block';
+    crosshair.style.display = 'block';
+    beginGame();
+  });
+
+  retryBtn.addEventListener('click', () => {
+    overScreen.style.display = 'none';
+    clearTargets();
+    score = 0; timeLeft = 60;
+    scoreValEl.textContent = score;
+    timeValEl.textContent = timeLeft;
+    hud.style.display = 'flex';
+    statusEl.style.display = 'block';
+    crosshair.style.display = 'block';
+    beginGame();
+  });
+
+  function beginGame() {
+    gameRunning = true;
+    startTimer();
+  }
+
+  function startTimer() {
+    clearInterval(timerId);
+    timerId = setInterval(() => {
+      if (!gameRunning) return;
+      timeLeft--;
+      timeValEl.textContent = Math.max(timeLeft, 0);
+      if (timeLeft <= 0) {
+        endGame();
+      }
+    }, 1000);
+  }
+
+  function endGame() {
+    gameRunning = false;
+    clearInterval(timerId);
+    hud.style.display = 'none';
+    statusEl.style.display = 'none';
+    crosshair.style.display = 'none';
+    finalScoreEl.textContent = score;
+    overScreen.style.display = 'flex';
+  }
+
+  // ---------- マーカー検出イベント ----------
+  markerEl.addEventListener('markerFound', () => {
+    markerVisible = true;
+    statusEl.style.display = 'none';
+    if (gameRunning && targets.length === 0) spawnWave();
+  });
+  markerEl.addEventListener('markerLost', () => {
+    markerVisible = false;
+    if (gameRunning) statusEl.style.display = 'block';
+  });
+
+  // ---------- 的の管理 ----------
+  const targets = []; // { el, obj3d, alive }
+  const colors = ['#ff5fd8', '#7b5cff', '#5cf0ff', '#ffd76b', '#7bff9e'];
+
+  function spawnWave() {
+    clearTargets();
+    const count = 5;
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2;
+      const radius = 0.5 + Math.random() * 0.35;
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius * 0.6 - 0.3;
+      const y = 0.3 + Math.random() * 0.5;
+
+      const el = document.createElement('a-entity');
+      el.setAttribute('geometry', 'primitive: octahedron; radius: 0.13');
+      el.setAttribute('material', `color: ${colors[i % colors.length]}; emissive: ${colors[i % colors.length]}; emissiveIntensity: 0.35; metalness:0.2; roughness:0.4`);
+      el.setAttribute('position', `${x.toFixed(2)} ${y.toFixed(2)} ${z.toFixed(2)}`);
+      el.setAttribute('animation__spin', 'property: rotation; to: 0 360 0; loop: true; dur: 4000; easing: linear');
+      el.setAttribute('animation__bob', `property: position; dir: alternate; loop: true; dur: 1400; to: ${x.toFixed(2)} ${(y+0.12).toFixed(2)} ${z.toFixed(2)}`);
+      targetsRoot.appendChild(el);
+
+      const record = { el, obj3d: null, alive: true };
+      el.addEventListener('loaded', () => { record.obj3d = el.object3D; record.obj3d.userData.targetRecord = record; });
+      targets.push(record);
+    }
+  }
+
+  function clearTargets() {
+    targets.forEach(t => { if (t.el.parentNode) t.el.parentNode.removeChild(t.el); });
+    targets.length = 0;
+  }
+
+  function removeTarget(record) {
+    record.alive = false;
+    if (record.el.parentNode) record.el.parentNode.removeChild(record.el);
+    const idx = targets.indexOf(record);
+    if (idx >= 0) targets.splice(idx, 1);
+    // 全滅したら少し待って次のウェーブ
+    if (targets.length === 0 && gameRunning && markerVisible) {
+      setTimeout(() => { if (gameRunning && markerVisible) spawnWave(); }, 700);
+    }
+  }
+
+  // ---------- 破片エフェクト（生のTHREE.jsで管理） ----------
+  const fragments = [];
+  function burst(worldPos, color) {
+    const sceneObj = arScene.object3D;
+    for (let i = 0; i < 10; i++) {
+      const geo = new THREE.BoxGeometry(0.02, 0.02, 0.02);
+      const mat = new THREE.MeshStandardMaterial({ color: color, emissive: color, emissiveIntensity: 0.6, transparent: true });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.copy(worldPos);
+      const dir = new THREE.Vector3((Math.random()-0.5), (Math.random()-0.2), (Math.random()-0.5)).normalize();
+      const speed = 0.6 + Math.random() * 0.8;
+      sceneObj.add(mesh);
+      fragments.push({ mesh, vel: dir.multiplyScalar(speed), life: 0, maxLife: 0.6 + Math.random()*0.3 });
+    }
+  }
+
+  // ---------- 発射（クロスヘア中心からレイキャスト） ----------
+  const raycaster = new THREE.Raycaster();
+  const centerVec = new THREE.Vector2(0, 0);
+
+  function shoot() {
+    if (!gameRunning || !markerVisible) return;
+    const sceneEl3 = document.querySelector('a-scene');
+    const camera = sceneEl3.camera;
+    if (!camera) return;
+
+    raycaster.setFromCamera(centerVec, camera);
+    const meshes = targets.filter(t => t.obj3d).map(t => t.obj3d);
+    const intersects = raycaster.intersectObjects(meshes, true);
+
+    if (intersects.length > 0) {
+      let obj = intersects[0].object;
+      while (obj && !obj.userData.targetRecord) obj = obj.parent;
+      if (obj && obj.userData.targetRecord && obj.userData.targetRecord.alive) {
+        const record = obj.userData.targetRecord;
+        const worldPos = new THREE.Vector3();
+        obj.getWorldPosition(worldPos);
+        const col = obj.children[0] && obj.children[0].material ? obj.children[0].material.color.getHex() : 0xff5fd8;
+        burst(worldPos, col);
+        removeTarget(record);
+        score += 10;
+        scoreValEl.textContent = score;
+      }
+    }
+  }
+
+  document.getElementById('arScene').addEventListener('click', shoot);
+
+  // ---------- 破片アニメーションループ ----------
+  function animateFragments() {
+    requestAnimationFrame(animateFragments);
+    const dt = 0.016;
+    for (let i = fragments.length - 1; i >= 0; i--) {
+      const f = fragments[i];
+      f.life += dt;
+      f.vel.y -= 1.2 * dt; // 重力っぽい落下
+      f.mesh.position.addScaledVector(f.vel, dt);
+      f.mesh.rotation.x += 5 * dt;
+      f.mesh.rotation.y += 5 * dt;
+      const t = f.life / f.maxLife;
+      f.mesh.material.opacity = Math.max(0, 1 - t);
+      f.mesh.scale.setScalar(Math.max(0.001, 1 - t));
+      if (f.life >= f.maxLife) {
+        f.mesh.geometry.dispose();
+        f.mesh.material.dispose();
+        f.mesh.parent && f.mesh.parent.remove(f.mesh);
+        fragments.splice(i, 1);
+      }
+    }
+  }
+  animateFragments();
+
+})();
+</script>
+</body>
+</html>

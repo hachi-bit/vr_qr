@@ -110,8 +110,8 @@
 
     <div class="card">
       <h3>① 遊び方</h3>
-      <p>下のボタンで「コードマーカー」を表示 → 印刷 or 別画面に表示。<br>
-      カメラをそのマーカーに向けると、周りに的が浮かぶで。<br>
+      <p>下のボタンで「床用」「壁用」2種類のコードマーカーを表示 → 印刷 or 別画面に表示。<br>
+      床用はテーブルや床に水平置き、壁用は壁や画面に垂直表示するのら。両方同時に映してもOKやで。<br>
       画面中央のクロスヘアを的に合わせてタップで発射！60秒でハイスコア狙うのら。</p>
     </div>
 
@@ -121,9 +121,18 @@
 
   <!-- マーカー表示モーダル -->
   <div id="markerModal">
-    <p>これが今回使う「コードマーカー」やで。印刷するか、別の画面（PCやタブレット）にこのまま表示して、それをスマホのカメラで映すのら。</p>
-    <img src="https://raw.githubusercontent.com/nicolocarpignoli/artoolkit-barcode-markers-collection/master/3x3/4.png" alt="AR barcode marker value 4">
-    <p style="margin-top:10px;">※AR.jsの「バーコードマーカー（3x3）」って呼ばれる、QRコードの仲間の四角いコードなのら。白い余白をちゃんと残して映すと認識されやすいで。</p>
+    <p>2種類のコードマーカーやで。印刷するか、別の画面（PCやタブレット）にこのまま表示して、それをスマホのカメラで映すのら。</p>
+    <div style="display:flex; gap:18px; flex-wrap:wrap; justify-content:center; margin:10px 0;">
+      <div>
+        <img src="https://raw.githubusercontent.com/nicolocarpignoli/artoolkit-barcode-markers-collection/master/3x3/4.png" alt="AR barcode marker value 4" style="width:min(38vw,180px);">
+        <p style="margin-top:6px; font-size:12px;">床・テーブル用（値4）<br>水平に置いてかざすのら</p>
+      </div>
+      <div>
+        <img src="https://raw.githubusercontent.com/nicolocarpignoli/artoolkit-barcode-markers-collection/master/3x3/7.png" alt="AR barcode marker value 7" style="width:min(38vw,180px);">
+        <p style="margin-top:6px; font-size:12px;">壁・画面表示用（値7）<br>垂直に立てて映すのら</p>
+      </div>
+    </div>
+    <p style="margin-top:6px;">※AR.jsの「バーコードマーカー（3x3）」って呼ばれる、QRコードの仲間の四角いコードなのら。白い余白をちゃんと残して映すと認識されやすいで。</p>
     <button class="btn" id="closeMarkerBtn">閉じる</button>
   </div>
 
@@ -133,7 +142,7 @@
     <div class="pill">TIME <span id="timeVal">60</span></div>
   </div>
 
-  <div id="status">コードマーカーを画面に映してや〜</div>
+  <div id="status">床用か壁用のコードマーカーを画面に映してや〜</div>
 
   <div id="crosshair"><div class="dot"></div></div>
 
@@ -161,6 +170,10 @@
     <a-entity id="targetsRoot"></a-entity>
   </a-marker>
 
+  <a-marker type="barcode" value="7" id="markerWall" smooth="true" smoothCount="6" smoothTolerance="0.01" smoothThreshold="3">
+    <a-entity id="targetsRootWall"></a-entity>
+  </a-marker>
+
   <a-entity id="cam" camera></a-entity>
 </a-scene>
 
@@ -184,12 +197,15 @@
   const timeValEl     = document.getElementById('timeVal');
   const finalScoreEl  = document.getElementById('finalScore');
   const markerEl      = document.getElementById('marker');
-  const targetsRoot   = document.getElementById('targetsRoot');
+  const markerWallEl  = document.getElementById('markerWall');
+  const targetsRoot     = document.getElementById('targetsRoot');
+  const targetsRootWall = document.getElementById('targetsRootWall');
 
   let score = 0;
   let timeLeft = 60;
   let timerId = null;
-  let markerVisible = false;
+  let markerFloorVisible = false;
+  let markerWallVisible  = false;
   let gameRunning = false;
 
   // ---------- モーダル ----------
@@ -253,48 +269,84 @@
     overScreen.style.display = 'flex';
   }
 
-  // ---------- マーカー検出イベント ----------
+  // ---------- マーカー検出イベント（床用・壁用それぞれ独立） ----------
+  function updateStatusVisibility() {
+    statusEl.style.display = (markerFloorVisible || markerWallVisible) ? 'none' : 'block';
+  }
+
   markerEl.addEventListener('markerFound', () => {
-    markerVisible = true;
-    statusEl.style.display = 'none';
-    if (gameRunning && targets.length === 0) spawnWave();
+    markerFloorVisible = true;
+    updateStatusVisibility();
+    if (gameRunning && countTargets('floor') === 0) spawnWave('floor');
   });
   markerEl.addEventListener('markerLost', () => {
-    markerVisible = false;
-    if (gameRunning) statusEl.style.display = 'block';
+    markerFloorVisible = false;
+    updateStatusVisibility();
+  });
+
+  markerWallEl.addEventListener('markerFound', () => {
+    markerWallVisible = true;
+    updateStatusVisibility();
+    if (gameRunning && countTargets('wall') === 0) spawnWave('wall');
+  });
+  markerWallEl.addEventListener('markerLost', () => {
+    markerWallVisible = false;
+    updateStatusVisibility();
   });
 
   // ---------- 的の管理 ----------
-  const targets = []; // { el, obj3d, alive }
+  const targets = []; // { el, obj3d, alive, mode }
   const colors = ['#ff5fd8', '#7b5cff', '#5cf0ff', '#ffd76b', '#7bff9e'];
 
-  function spawnWave() {
-    clearTargets();
+  function countTargets(mode) {
+    return targets.filter(t => t.mode === mode).length;
+  }
+
+  function spawnWave(mode) {
+    clearTargets(mode);
+    const root = mode === 'wall' ? targetsRootWall : targetsRoot;
     const count = 5;
     for (let i = 0; i < count; i++) {
-      const angle = (i / count) * Math.PI * 2;
-      const radius = 0.5 + Math.random() * 0.35;
-      const x = Math.cos(angle) * radius;
-      const z = Math.sin(angle) * radius * 0.6 - 0.3;
-      const y = 0.3 + Math.random() * 0.5;
+      let x, y, z;
+      if (mode === 'wall') {
+        // 壁・画面表示用：マーカー面（左右・上下）に沿って散らし、手前にちょい飛び出す感じにするのら
+        const angle = (i / count) * Math.PI * 2;
+        x = Math.cos(angle) * 0.42;
+        z = 0.3 + Math.sin(angle) * 0.35; // マーカーが垂直の時、これが画面の上下方向になる
+        y = 0.15 + Math.random() * 0.2;   // マーカー面から手前(視聴者側)へのポップアウト量
+      } else {
+        // 床・テーブル用：マーカーの真上にふわっと浮かせる
+        const angle = (i / count) * Math.PI * 2;
+        const radius = 0.5 + Math.random() * 0.35;
+        x = Math.cos(angle) * radius;
+        z = Math.sin(angle) * radius * 0.6 - 0.3;
+        y = 0.3 + Math.random() * 0.5;
+      }
 
       const el = document.createElement('a-entity');
       el.setAttribute('geometry', 'primitive: octahedron; radius: 0.13');
       el.setAttribute('material', `color: ${colors[i % colors.length]}; emissive: ${colors[i % colors.length]}; emissiveIntensity: 0.35; metalness:0.2; roughness:0.4`);
       el.setAttribute('position', `${x.toFixed(2)} ${y.toFixed(2)} ${z.toFixed(2)}`);
       el.setAttribute('animation__spin', 'property: rotation; to: 0 360 0; loop: true; dur: 4000; easing: linear');
-      el.setAttribute('animation__bob', `property: position; dir: alternate; loop: true; dur: 1400; to: ${x.toFixed(2)} ${(y+0.12).toFixed(2)} ${z.toFixed(2)}`);
-      targetsRoot.appendChild(el);
+      const bobTarget = mode === 'wall'
+        ? `${x.toFixed(2)} ${(y+0.08).toFixed(2)} ${z.toFixed(2)}`
+        : `${x.toFixed(2)} ${(y+0.12).toFixed(2)} ${z.toFixed(2)}`;
+      el.setAttribute('animation__bob', `property: position; dir: alternate; loop: true; dur: 1400; to: ${bobTarget}`);
+      root.appendChild(el);
 
-      const record = { el, obj3d: null, alive: true };
+      const record = { el, obj3d: null, alive: true, mode };
       el.addEventListener('loaded', () => { record.obj3d = el.object3D; record.obj3d.userData.targetRecord = record; });
       targets.push(record);
     }
   }
 
-  function clearTargets() {
-    targets.forEach(t => { if (t.el.parentNode) t.el.parentNode.removeChild(t.el); });
-    targets.length = 0;
+  function clearTargets(mode) {
+    for (let i = targets.length - 1; i >= 0; i--) {
+      const t = targets[i];
+      if (mode && t.mode !== mode) continue;
+      if (t.el.parentNode) t.el.parentNode.removeChild(t.el);
+      targets.splice(i, 1);
+    }
   }
 
   function removeTarget(record) {
@@ -302,9 +354,15 @@
     if (record.el.parentNode) record.el.parentNode.removeChild(record.el);
     const idx = targets.indexOf(record);
     if (idx >= 0) targets.splice(idx, 1);
-    // 全滅したら少し待って次のウェーブ
-    if (targets.length === 0 && gameRunning && markerVisible) {
-      setTimeout(() => { if (gameRunning && markerVisible) spawnWave(); }, 700);
+
+    // 該当マーカー側が全滅したら少し待って次のウェーブ（床・壁は独立して湧く）
+    const mode = record.mode;
+    const stillVisible = mode === 'wall' ? markerWallVisible : markerFloorVisible;
+    if (countTargets(mode) === 0 && gameRunning && stillVisible) {
+      setTimeout(() => {
+        const visibleNow = mode === 'wall' ? markerWallVisible : markerFloorVisible;
+        if (gameRunning && visibleNow) spawnWave(mode);
+      }, 700);
     }
   }
 
@@ -329,7 +387,7 @@
   const centerVec = new THREE.Vector2(0, 0);
 
   function shoot() {
-    if (!gameRunning || !markerVisible) return;
+    if (!gameRunning || !(markerFloorVisible || markerWallVisible)) return;
     const sceneEl3 = document.querySelector('a-scene');
     const camera = sceneEl3.camera;
     if (!camera) return;
